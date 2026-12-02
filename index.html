@@ -12,7 +12,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-PkkQ+63fUOWSkdjGz6w8MGR3LcFqw0hJ2aE7wCCvXIw='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://iyzujwixwfydmkzmhrxo.supabase.co; media-src 'self' blob: https:; frame-src 'self' blob:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-rxUxxEiCglXgK0I4QpHp8Rc7UtaWGVFUIso+M1otQas='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://iyzujwixwfydmkzmhrxo.supabase.co; media-src 'self' blob: https:; frame-src 'self' blob:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <title>Super Admin — Dhyeodaya</title>
@@ -1364,11 +1364,13 @@ function instCardHtml(i, idx){
         <button class="btn" data-act="reset">🔑 Reset admin password</button>
         <button class="btn" data-act="email">✉️ Email</button>
         <button class="btn" data-act="recpay">💳 Record payment</button>
+        <button class="btn" data-act="features">🗓 Features</button>
         ${i.code === 'VIDYAPATH' ? '' : '<button class="btn" data-act="regen">🔄 Regenerate link</button>'}
         ${i.code === 'VIDYAPATH' ? '' : (i.status === 'active'
           ? '<button class="btn btn-danger" data-act="suspend">⏸ Suspend</button>'
           : '<button class="btn" data-act="activate">▶ Activate</button><button class="btn btn-danger" data-act="delete">🗑 Delete institute</button>')}
       </div>
+      <div class="feat-box hidden" style="margin-top:14px; border-top:1px solid var(--line-soft); padding-top:4px;"></div>
       <div class="edit-box hidden" style="margin-top:14px; border-top:1px solid var(--line-soft); padding-top:4px;">
         <div class="grid">
           <div><label>Institute name *</label><input data-f="name" value="${esc(i.name)}"></div>
@@ -1681,6 +1683,52 @@ $('inst-list').addEventListener('change', (e) => {
   fillPlanFields(inst, card);
 });
 
+/* ---------------- FEATURES PER INSTITUTE (Attendance) ---------------- */
+const FEAT_GROUP = { all: 'All students of the institute', class: 'By class', class_semester: 'By class + semester / year' };
+async function featLoad(card, inst){
+  const box = card.querySelector('.feat-box');
+  box.innerHTML = '<p style="color:var(--text-dim);">Loading…</p>';
+  try{
+    const r = await rpc('sa_web_attendance_get', { ...creds(), p_code: inst.code });
+    if (handleAuthError(r)) return;
+    if (!r || !r.ok){ box.innerHTML = `<div class="err">${esc((r && r.error) || 'Not available yet (database update 087 needed).')}</div>`; return; }
+    const st = r.settings || {};
+    const chk = (f, label, on) => `<label style="margin:6px 0; text-transform:none; font-weight:500; display:flex; gap:8px; align-items:center;"><input type="checkbox" data-ff="${f}" style="width:auto;" ${on ? 'checked' : ''}> ${label}</label>`;
+    box.innerHTML = `
+      <label>Features for this institute</label>
+      ${chk('enabled', '<b>🗓 Attendance</b> — the admin and students of this institute see it', r.enabled)}
+      <div class="grid">
+        <div><label>A class is for</label><select class="sel" data-ff="group_by" style="width:100%;">
+          ${Object.keys(FEAT_GROUP).map(k => `<option value="${k}"${st.group_by === k ? ' selected' : ''}>${FEAT_GROUP[k]}</option>`).join('')}</select></div>
+        <div><label>Low attendance below (%)</label><input type="number" min="1" max="100" data-ff="low_pct" value="${st.low_pct ?? 75}"></div>
+      </div>
+      <label>What is recorded</label>
+      ${chk('rec_subject', 'Subject of each class', st.rec_subject)}
+      ${chk('rec_topic', 'Topic of each class', st.rec_topic)}
+      ${chk('rec_teacher', 'Teacher of each class', st.rec_teacher)}
+      ${chk('allow_late', 'A "Late" mark (besides Present / Absent / Leave)', st.allow_late)}
+      ${chk('qr_enabled', 'Students can mark themselves with the QR / 6-digit code shown in class', st.qr_enabled)}
+      <div style="font-size:12px; color:var(--text-dim); margin-top:6px;">The institute admin can change these settings later. ${r.classes ? r.classes + ' class(es) recorded so far.' : ''}</div>
+      <div class="err" data-ff="err"></div>
+      <button class="btn btn-primary" data-act="feat-save">💾 Save features</button>`;
+  }catch(_e){ box.innerHTML = '<div class="err">Connection error.</div>'; }
+}
+async function featSave(card, inst, btn){
+  const box = card.querySelector('.feat-box'), q = f => box.querySelector(`[data-ff="${f}"]`);
+  const settings = { group_by: q('group_by').value, low_pct: Number(q('low_pct').value || 75),
+                     rec_subject: q('rec_subject').checked, rec_topic: q('rec_topic').checked, rec_teacher: q('rec_teacher').checked,
+                     allow_late: q('allow_late').checked, qr_enabled: q('qr_enabled').checked };
+  const on = q('enabled').checked;
+  btn.disabled = true; q('err').textContent = '';
+  try{
+    const r = await rpc('sa_web_attendance_set', { ...creds(), p_code: inst.code, p_enabled: on, p_settings: settings });
+    if (handleAuthError(r)) return;
+    if (r && r.ok) toast(on ? `Attendance is on for ${inst.name}.` : `Attendance is off for ${inst.name}.`, 'ok');
+    else q('err').textContent = (r && r.error) || 'Unable to save.';
+  }catch(_e){ q('err').textContent = 'Connection error.'; }
+  btn.disabled = false;
+}
+
 $('inst-list').addEventListener('click', async (e) => {
   const btn = e.target.closest('button[data-act]'); if (!btn) return;
   const card = btn.closest('.card'); const inst = institutes[Number(card.dataset.idx)];
@@ -1693,6 +1741,12 @@ $('inst-list').addEventListener('click', async (e) => {
     return;
   }
   if (act === 'edit'){ card.querySelector('.edit-box').classList.toggle('hidden'); return; }
+  if (act === 'features'){
+    const box = card.querySelector('.feat-box'); box.classList.toggle('hidden');
+    if (!box.classList.contains('hidden')) featLoad(card, inst);
+    return;
+  }
+  if (act === 'feat-save'){ featSave(card, inst, btn); return; }
 
   if (act === 'recpay'){
     rpWantCode = inst.code;
@@ -2142,10 +2196,10 @@ $('btn-tk-status').addEventListener('click', async () => {
 /* ---------------- NEW VERSION CHECK ----------------
    "Refresh" reloads data only. When a new file is uploaded to GitHub, this
    notices it (by APP_VERSION) and offers to load the new version. */
-const APP_VERSION = '2026-11-12.3';
+const APP_VERSION = '2026-12-02.1';
 /* What's new: shown in the update banner, and once after the app updates. Newest first, keep a few.
    Add an entry here with every new APP_VERSION. */
-const APP_NOTES = /*NOTES*/[{"v": "2026-11-12.3", "date": "12 Nov 2026", "items": ["Chhath effect: the soop has been removed; the rising sun and floating diyas stay."]},{"v": "2026-11-12.2", "date": "12 Nov 2026", "items": ["Chhath effect: the sun now rises from the water, getting smaller as it climbs and fading at the top; diyas float along with the water."]},{"v": "2026-11-12.1", "date": "12 Nov 2026", "items": ["Festival effect: Chhath Puja added (rising sun over the ghat, floating diyas). Needs SQL 082."]},{"v": "2026-11-07.5", "date": "7 Nov 2026", "items": ["Dussehra effect: a bow in the corner now draws back and shoots burning arrows."]},{"v": "2026-11-07.4", "date": "7 Nov 2026", "items": ["Festival effect: Dussehra (fire sparks and flaming arrows) and New Year (confetti and fireworks) added. Needs SQL 078."]},{"v": "2026-11-07.3", "date": "7 Nov 2026", "items": ["Festival effect: a separate greeting for institute admins (empty = same as students)."]},{"v": "2026-11-07.2", "date": "7 Nov 2026", "items": ["Festival effect now also shows in every institute admin panel, with a burst on every button."]},{"v": "2026-11-07.1", "date": "7 Nov 2026", "items": ["New 'Festival effect': turn on Diwali crackers or Holi colours for all students, with an optional last day and greeting."]},{"v": "2026-11-06.8", "date": "6 Nov 2026", "items": ["New 'Fees & renewals': which institute's fee is due, how much each has paid, and whose plan ends within 1, 3, 5 or 7 days, with WhatsApp reminder and Record payment buttons."]},{"v": "2026-11-06.7", "date": "6 Nov 2026", "items": ["Small fixes."]},{"v": "2026-11-06.5", "date": "6 Nov 2026", "items": ["Reports are saved as PDF under the institute's name and the period (for example: Sunrise Academy - Institute Report - 01 Oct 2026 to 31 Oct 2026)."]},{"v": "2026-11-06.4", "date": "6 Nov 2026", "items": ["New 'Reports': an overall report of all institutes and a full report of any one institute, for any period, to print or save as PDF."]},{"v": "2026-11-06.3", "date": "6 Nov 2026", "items": ["New section 'Deleted accounts': how many student accounts each institute has deleted, by students or admins."]},{"v": "2026-11-06.2", "date": "6 Nov 2026", "items": ["You will now see what is new whenever the panel is updated."]}, {"v": "2026-11-06.1", "date": "6 Nov 2026", "items": ["Security update: the panel only runs its own code; database access tightened.", "Broken institute logos are hidden automatically."]}]/*END*/;
+const APP_NOTES = /*NOTES*/[{"v": "2026-12-02.1", "date": "2 Dec 2026", "items": ["Institutes: new 🗓 Features button. Switch Attendance on or off for each institute and choose what it records. Needs SQL 087."]},{"v": "2026-11-12.3", "date": "12 Nov 2026", "items": ["Chhath effect: the soop has been removed; the rising sun and floating diyas stay."]},{"v": "2026-11-12.2", "date": "12 Nov 2026", "items": ["Chhath effect: the sun now rises from the water, getting smaller as it climbs and fading at the top; diyas float along with the water."]},{"v": "2026-11-12.1", "date": "12 Nov 2026", "items": ["Festival effect: Chhath Puja added (rising sun over the ghat, floating diyas). Needs SQL 082."]},{"v": "2026-11-07.5", "date": "7 Nov 2026", "items": ["Dussehra effect: a bow in the corner now draws back and shoots burning arrows."]},{"v": "2026-11-07.4", "date": "7 Nov 2026", "items": ["Festival effect: Dussehra (fire sparks and flaming arrows) and New Year (confetti and fireworks) added. Needs SQL 078."]},{"v": "2026-11-07.3", "date": "7 Nov 2026", "items": ["Festival effect: a separate greeting for institute admins (empty = same as students)."]},{"v": "2026-11-07.2", "date": "7 Nov 2026", "items": ["Festival effect now also shows in every institute admin panel, with a burst on every button."]},{"v": "2026-11-07.1", "date": "7 Nov 2026", "items": ["New 'Festival effect': turn on Diwali crackers or Holi colours for all students, with an optional last day and greeting."]},{"v": "2026-11-06.8", "date": "6 Nov 2026", "items": ["New 'Fees & renewals': which institute's fee is due, how much each has paid, and whose plan ends within 1, 3, 5 or 7 days, with WhatsApp reminder and Record payment buttons."]},{"v": "2026-11-06.7", "date": "6 Nov 2026", "items": ["Small fixes."]},{"v": "2026-11-06.5", "date": "6 Nov 2026", "items": ["Reports are saved as PDF under the institute's name and the period (for example: Sunrise Academy - Institute Report - 01 Oct 2026 to 31 Oct 2026)."]},{"v": "2026-11-06.4", "date": "6 Nov 2026", "items": ["New 'Reports': an overall report of all institutes and a full report of any one institute, for any period, to print or save as PDF."]},{"v": "2026-11-06.3", "date": "6 Nov 2026", "items": ["New section 'Deleted accounts': how many student accounts each institute has deleted, by students or admins."]},{"v": "2026-11-06.2", "date": "6 Nov 2026", "items": ["You will now see what is new whenever the panel is updated."]}, {"v": "2026-11-06.1", "date": "6 Nov 2026", "items": ["Security update: the panel only runs its own code; database access tightened.", "Broken institute logos are hidden automatically."]}]/*END*/;
 const WN_KEY = 'dy_seen_version_superadmin';
 let updNewNotes = [];
 function wnParse(text){
