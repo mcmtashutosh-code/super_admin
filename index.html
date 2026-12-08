@@ -12,7 +12,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-rxUxxEiCglXgK0I4QpHp8Rc7UtaWGVFUIso+M1otQas='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://iyzujwixwfydmkzmhrxo.supabase.co; media-src 'self' blob: https:; frame-src 'self' blob:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-p1FjPBP+wr0Bb+BfdWHhXWYdoGi5KwOnI0+uyN+jIiM='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://iyzujwixwfydmkzmhrxo.supabase.co; media-src 'self' blob: https:; frame-src 'self' blob:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <title>Super Admin — Dhyeodaya</title>
@@ -95,6 +95,14 @@
   .idetail .card{ margin-bottom:0; }
   .pin{ color:#f5b041; margin-right:4px; }
   .irow .pill{ white-space:nowrap; }
+  .svc-cell{ display:flex; flex-direction:column; align-items:flex-start; gap:5px; }
+  .svc-sw{ display:inline-flex; align-items:center; gap:7px; width:auto !important; margin:0 !important; padding:3px 10px 3px 3px !important; border-radius:999px;
+           border:1px solid #1e7d68; background:rgba(22,160,133,.16); color:#7fe0c6; font-size:11.5px; font-weight:700; letter-spacing:.04em; cursor:pointer; white-space:nowrap; }
+  .svc-sw .knob{ width:18px; height:18px; border-radius:50%; background:#16a085; box-shadow:0 1px 3px rgba(0,0,0,.35); }
+  .svc-sw.off{ border-color:#8e3b33; background:rgba(231,76,60,.14); color:#ff9a8d; flex-direction:row-reverse; padding:3px 3px 3px 10px !important; }
+  .svc-sw.off .knob{ background:#e74c3c; }
+  .svc-sw[disabled]{ opacity:.55; cursor:not-allowed; }
+  .svc-sw:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
   .qa{ display:inline-flex; align-items:center; justify-content:center; width:26px; height:24px; border:1px solid var(--line-soft); border-radius:7px;
        text-decoration:none; font-size:12.5px; margin-left:4px; vertical-align:middle; background:var(--field); }
   .qa:hover{ border-color:var(--accent); }
@@ -1343,6 +1351,7 @@ function instCardHtml(i, idx){
         </div>
         ${i.primary_color ? `<span class="swatch" style="background:${esc(i.primary_color)}" title="${esc(i.primary_color)}"></span>` : ''}
         ${statusPill(i)}
+        ${svcSwitch(i)}
       </div>
       <div class="nums">
         <span>Students: <b>${i.students}</b>${i.max_students != null ? ` / ${i.max_students}` : ''}</span>
@@ -1366,9 +1375,7 @@ function instCardHtml(i, idx){
         <button class="btn" data-act="recpay">💳 Record payment</button>
         <button class="btn" data-act="features">🗓 Features</button>
         ${i.code === 'VIDYAPATH' ? '' : '<button class="btn" data-act="regen">🔄 Regenerate link</button>'}
-        ${i.code === 'VIDYAPATH' ? '' : (i.status === 'active'
-          ? '<button class="btn btn-danger" data-act="suspend">⏸ Suspend</button>'
-          : '<button class="btn" data-act="activate">▶ Activate</button><button class="btn btn-danger" data-act="delete">🗑 Delete institute</button>')}
+        ${i.code === 'VIDYAPATH' || i.status === 'active' ? '' : '<button class="btn btn-danger" data-act="delete">🗑 Delete institute</button>'}
       </div>
       <div class="feat-box hidden" style="margin-top:14px; border-top:1px solid var(--line-soft); padding-top:4px;"></div>
       <div class="edit-box hidden" style="margin-top:14px; border-top:1px solid var(--line-soft); padding-top:4px;">
@@ -1457,6 +1464,30 @@ function instState(i){
   if (i.expired) return 'expired';
   if (i.days_left !== null && i.days_left !== undefined && i.days_left <= instUI.soon) return 'expiring';
   return 'active';
+}
+// Service ON / OFF switch (OFF = suspended: the admin and students cannot sign in; all data is kept)
+function svcSwitch(i){
+  const on = i.status === 'active';
+  if (isMain(i)) return '<button class="svc-sw" type="button" disabled title="The main institute always stays on"><span class="knob"></span>SERVICE ON</button>';
+  return `<button class="svc-sw ${on ? '' : 'off'}" type="button" data-svc="${esc(i.code)}" aria-pressed="${on}"
+            title="${on ? 'Service is ON. Click to turn it OFF (sign-in stops for the admin and students).' : 'Service is OFF. Click to turn it ON.'}">
+            <span class="knob"></span>${on ? 'SERVICE ON' : 'SERVICE OFF'}</button>`;
+}
+async function svcToggle(code, btn){
+  const inst = institutes.find(x => x.code === code); if (!inst) return;
+  const turnOff = inst.status === 'active';
+  const msg = turnOff
+    ? `Turn OFF the service for "${inst.name}"?\n\n• The administrator and all students are signed out within about a minute and cannot sign in.\n• They see a "Service temporarily paused" notice.\n• Anyone in a live exam or test is stopped.\n• No data is deleted. You can turn it ON again at any time.`
+    : `Turn ON the service for "${inst.name}"?\n\nThe administrator and students can sign in again straight away.`;
+  if (!confirm(msg)) return;
+  if (btn) btn.disabled = true;
+  try{
+    const r = await rpc('sa_web_set_status', { ...creds(), p_code: inst.code, p_status: turnOff ? 'suspended' : 'active' });
+    if (handleAuthError(r)) return;
+    if (r && r.ok){ toast(turnOff ? `Service turned OFF for ${inst.name}.` : `Service turned ON for ${inst.name}.`, 'ok'); loadList(); }
+    else toast((r && r.error) || 'Action failed. Please try again.', 'err');
+  }catch(_e){ toast('Connection error.', 'err'); }
+  finally{ if (btn) btn.disabled = false; }
 }
 function stateBadge(i){
   const st = instState(i);
@@ -1567,7 +1598,7 @@ function renderList(){
         <div><span class="k">Plan </span>${esc(i.plan || '—')}</div>
         <div><span class="k">Access </span>${accessShort(i)}</div>
         <div><span class="k">Live tests </span>${esc(tests)}</div>
-        <div>${stateBadge(i)}</div>
+        <div class="svc-cell">${stateBadge(i)}${svcSwitch(i)}</div>
       </div>${open ? `<div class="idetail">${quickBar(i)}${instCardHtml(i, i._i)}</div>` : ''}`;
     }).join('') + `</div>` +
     (list.length > shown.length ? `<div style="text-align:center; margin-top:10px;"><button class="btn" id="inst-more">Show ${Math.min(50, list.length - shown.length)} more (${list.length - shown.length} hidden)</button></div>` : '');
@@ -1582,11 +1613,15 @@ $('inst-list').addEventListener('click', (e) => {
   if (e.target.id === 'inst-more'){ instUI.limit += 50; renderList(); return; }
   const em = e.target.closest('.iq-email');
   if (em){ renderEmailList([em.dataset.code]); openSection('email-box', true); setTimeout(() => $('em-subject').focus(), 400); return; }
+  const sw = e.target.closest('.svc-sw[data-svc]');
+  if (sw){ e.stopPropagation(); svcToggle(sw.dataset.svc, sw); return; }
+  if (e.target.closest('.svc-sw')) return;
   if (e.target.closest('a')) return;                 // Call / WhatsApp links
   const row = e.target.closest('.irow[data-code]'); if (row) toggleInstRow(row.dataset.code);
 });
 $('inst-list').addEventListener('keydown', (e) => {
   const row = e.target.closest('.irow[data-code]');
+  if (e.target.closest('.svc-sw')) return;
   if (row && (e.key === 'Enter' || e.key === ' ')){ e.preventDefault(); toggleInstRow(row.dataset.code); }
 });
 let instQTimer = null;
@@ -2196,10 +2231,10 @@ $('btn-tk-status').addEventListener('click', async () => {
 /* ---------------- NEW VERSION CHECK ----------------
    "Refresh" reloads data only. When a new file is uploaded to GitHub, this
    notices it (by APP_VERSION) and offers to load the new version. */
-const APP_VERSION = '2026-12-02.1';
+const APP_VERSION = '2026-12-08.1';
 /* What's new: shown in the update banner, and once after the app updates. Newest first, keep a few.
    Add an entry here with every new APP_VERSION. */
-const APP_NOTES = /*NOTES*/[{"v": "2026-12-02.1", "date": "2 Dec 2026", "items": ["Institutes: new 🗓 Features button. Switch Attendance on or off for each institute and choose what it records. Needs SQL 087."]},{"v": "2026-11-12.3", "date": "12 Nov 2026", "items": ["Chhath effect: the soop has been removed; the rising sun and floating diyas stay."]},{"v": "2026-11-12.2", "date": "12 Nov 2026", "items": ["Chhath effect: the sun now rises from the water, getting smaller as it climbs and fading at the top; diyas float along with the water."]},{"v": "2026-11-12.1", "date": "12 Nov 2026", "items": ["Festival effect: Chhath Puja added (rising sun over the ghat, floating diyas). Needs SQL 082."]},{"v": "2026-11-07.5", "date": "7 Nov 2026", "items": ["Dussehra effect: a bow in the corner now draws back and shoots burning arrows."]},{"v": "2026-11-07.4", "date": "7 Nov 2026", "items": ["Festival effect: Dussehra (fire sparks and flaming arrows) and New Year (confetti and fireworks) added. Needs SQL 078."]},{"v": "2026-11-07.3", "date": "7 Nov 2026", "items": ["Festival effect: a separate greeting for institute admins (empty = same as students)."]},{"v": "2026-11-07.2", "date": "7 Nov 2026", "items": ["Festival effect now also shows in every institute admin panel, with a burst on every button."]},{"v": "2026-11-07.1", "date": "7 Nov 2026", "items": ["New 'Festival effect': turn on Diwali crackers or Holi colours for all students, with an optional last day and greeting."]},{"v": "2026-11-06.8", "date": "6 Nov 2026", "items": ["New 'Fees & renewals': which institute's fee is due, how much each has paid, and whose plan ends within 1, 3, 5 or 7 days, with WhatsApp reminder and Record payment buttons."]},{"v": "2026-11-06.7", "date": "6 Nov 2026", "items": ["Small fixes."]},{"v": "2026-11-06.5", "date": "6 Nov 2026", "items": ["Reports are saved as PDF under the institute's name and the period (for example: Sunrise Academy - Institute Report - 01 Oct 2026 to 31 Oct 2026)."]},{"v": "2026-11-06.4", "date": "6 Nov 2026", "items": ["New 'Reports': an overall report of all institutes and a full report of any one institute, for any period, to print or save as PDF."]},{"v": "2026-11-06.3", "date": "6 Nov 2026", "items": ["New section 'Deleted accounts': how many student accounts each institute has deleted, by students or admins."]},{"v": "2026-11-06.2", "date": "6 Nov 2026", "items": ["You will now see what is new whenever the panel is updated."]}, {"v": "2026-11-06.1", "date": "6 Nov 2026", "items": ["Security update: the panel only runs its own code; database access tightened.", "Broken institute logos are hidden automatically."]}]/*END*/;
+const APP_NOTES = /*NOTES*/[{"v": "2026-12-08.1", "date": "8 Dec 2026", "items": ["Service ON / OFF switch for every institute, in the list and in its card. OFF signs out its admin and students and shows them a “Service temporarily paused” notice; no data is deleted. Replaces the Suspend / Activate buttons."]},{"v": "2026-12-02.1", "date": "2 Dec 2026", "items": ["Institutes: new 🗓 Features button. Switch Attendance on or off for each institute and choose what it records. Needs SQL 087."]},{"v": "2026-11-12.3", "date": "12 Nov 2026", "items": ["Chhath effect: the soop has been removed; the rising sun and floating diyas stay."]},{"v": "2026-11-12.2", "date": "12 Nov 2026", "items": ["Chhath effect: the sun now rises from the water, getting smaller as it climbs and fading at the top; diyas float along with the water."]},{"v": "2026-11-12.1", "date": "12 Nov 2026", "items": ["Festival effect: Chhath Puja added (rising sun over the ghat, floating diyas). Needs SQL 082."]},{"v": "2026-11-07.5", "date": "7 Nov 2026", "items": ["Dussehra effect: a bow in the corner now draws back and shoots burning arrows."]},{"v": "2026-11-07.4", "date": "7 Nov 2026", "items": ["Festival effect: Dussehra (fire sparks and flaming arrows) and New Year (confetti and fireworks) added. Needs SQL 078."]},{"v": "2026-11-07.3", "date": "7 Nov 2026", "items": ["Festival effect: a separate greeting for institute admins (empty = same as students)."]},{"v": "2026-11-07.2", "date": "7 Nov 2026", "items": ["Festival effect now also shows in every institute admin panel, with a burst on every button."]},{"v": "2026-11-07.1", "date": "7 Nov 2026", "items": ["New 'Festival effect': turn on Diwali crackers or Holi colours for all students, with an optional last day and greeting."]},{"v": "2026-11-06.8", "date": "6 Nov 2026", "items": ["New 'Fees & renewals': which institute's fee is due, how much each has paid, and whose plan ends within 1, 3, 5 or 7 days, with WhatsApp reminder and Record payment buttons."]},{"v": "2026-11-06.7", "date": "6 Nov 2026", "items": ["Small fixes."]},{"v": "2026-11-06.5", "date": "6 Nov 2026", "items": ["Reports are saved as PDF under the institute's name and the period (for example: Sunrise Academy - Institute Report - 01 Oct 2026 to 31 Oct 2026)."]},{"v": "2026-11-06.4", "date": "6 Nov 2026", "items": ["New 'Reports': an overall report of all institutes and a full report of any one institute, for any period, to print or save as PDF."]},{"v": "2026-11-06.3", "date": "6 Nov 2026", "items": ["New section 'Deleted accounts': how many student accounts each institute has deleted, by students or admins."]},{"v": "2026-11-06.2", "date": "6 Nov 2026", "items": ["You will now see what is new whenever the panel is updated."]}, {"v": "2026-11-06.1", "date": "6 Nov 2026", "items": ["Security update: the panel only runs its own code; database access tightened.", "Broken institute logos are hidden automatically."]}]/*END*/;
 const WN_KEY = 'dy_seen_version_superadmin';
 let updNewNotes = [];
 function wnParse(text){
